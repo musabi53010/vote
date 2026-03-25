@@ -1,0 +1,901 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>실시간 투표</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-database-compat.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700&family=DM+Mono:wght@500&display=swap');
+
+*{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#f5f4f0;--surface:#fff;--surface2:#f0efe9;--border:#e0dfd8;
+  --text:#1a1917;--text2:#6b6a64;--text3:#9e9d97;
+  --accent:#2563eb;--accent-light:#dbeafe;
+  --gold:#d97706;--gold-light:#fef3c7;
+  --green:#16a34a;--green-light:#dcfce7;
+  --red:#dc2626;--radius:10px;--radius-lg:16px;
+}
+html,body{height:100%;font-family:'Noto Sans KR',sans-serif;background:var(--bg);color:var(--text);font-size:15px;line-height:1.6}
+.app{min-height:100vh;display:flex;flex-direction:column}
+.header{background:var(--surface);border-bottom:1px solid var(--border);padding:0 1.5rem;height:56px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:100}
+.header-title{font-size:15px;font-weight:600;letter-spacing:-0.01em}
+.header-right{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.main{flex:1;padding:1.5rem;max-width:820px;margin:0 auto;width:100%}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:1.25rem;margin-bottom:1rem}
+.card-title{font-size:12px;font-weight:600;color:var(--text2);text-transform:uppercase;letter-spacing:0.08em;margin-bottom:1rem}
+label{font-size:13px;color:var(--text2);display:block;margin-bottom:5px}
+input[type=text],input[type=password],textarea,select{width:100%;border:1px solid var(--border);border-radius:var(--radius);padding:9px 12px;font-size:14px;font-family:'Noto Sans KR',sans-serif;color:var(--text);background:var(--surface);outline:none;transition:border-color .15s}
+input:focus,select:focus,textarea:focus{border-color:var(--accent)}
+textarea{resize:vertical;min-height:72px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;border:1px solid var(--border);border-radius:var(--radius);padding:8px 14px;font-size:14px;font-weight:500;cursor:pointer;background:var(--surface);color:var(--text);font-family:'Noto Sans KR',sans-serif;transition:all .15s;white-space:nowrap}
+.btn:hover{background:var(--surface2)}
+.btn:active{transform:scale(0.98)}
+.btn.primary{background:var(--text);color:var(--surface);border-color:var(--text)}
+.btn.primary:hover{opacity:0.85}
+.btn.accent{background:var(--accent);color:#fff;border-color:var(--accent)}
+.btn.accent:hover{background:#1d4ed8}
+.btn.danger{color:var(--red);border-color:#fca5a5}
+.btn.danger:hover{background:#fef2f2}
+.btn.sm{padding:5px 10px;font-size:12px;border-radius:8px}
+.btn.lg{padding:12px 22px;font-size:15px}
+.btn:disabled{opacity:0.45;cursor:not-allowed;transform:none}
+.badge{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:600;padding:3px 9px;border-radius:20px}
+.badge.live{background:#dcfce7;color:#15803d}
+.badge.ended{background:var(--surface2);color:var(--text2)}
+.badge.waiting{background:var(--accent-light);color:var(--accent)}
+.dot{width:7px;height:7px;border-radius:50%;display:inline-block;flex-shrink:0}
+.dot.live{background:#16a34a;animation:pulse 1.5s infinite}
+.dot.ended{background:#9ca3af}
+.dot.waiting{background:var(--accent)}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:0.4}}
+
+/* 투표 목록 */
+.opt-row{display:flex;gap:8px;align-items:center;margin-bottom:6px}
+.opt-row input{flex:1}
+.form-row{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px}
+.form-group{margin-bottom:12px}
+.vote-item{display:flex;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--border)}
+.vote-item:last-child{border-bottom:none}
+.vote-item.is-live{background:linear-gradient(90deg,rgba(37,99,235,.04) 0%,transparent 100%);margin:0 -1.25rem;padding:10px 1.25rem;border-radius:8px}
+.vote-order{width:22px;height:22px;border-radius:50%;background:var(--surface2);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;font-family:'DM Mono',monospace;flex-shrink:0;color:var(--text2)}
+.vote-order.live-order{background:var(--accent-light);color:var(--accent)}
+.vote-item-title{flex:1;font-size:14px;font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vote-item-actions{display:flex;gap:5px;flex-shrink:0;flex-wrap:wrap}
+
+/* 결과 */
+.stats-row{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:1.25rem}
+.stat-box{background:var(--surface2);border-radius:var(--radius);padding:12px;text-align:center}
+.stat-num{font-size:24px;font-weight:700;font-family:'DM Mono',sans-serif;letter-spacing:-0.02em}
+.stat-lbl{font-size:11px;color:var(--text2);margin-top:2px;font-weight:500}
+.bar-item{margin-bottom:10px}
+.bar-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:5px}
+.bar-opt{font-size:14px;font-weight:500;display:flex;align-items:center;gap:7px}
+.rank-1{color:var(--gold)}
+.rank-badge{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;font-size:10px;font-weight:700;font-family:'DM Mono',monospace}
+.rank-badge.r1{background:var(--gold-light);color:var(--gold)}
+.rank-badge.r2{background:#f1f5f9;color:#475569}
+.rank-badge.r3{background:#fff7ed;color:#c2410c}
+.rank-badge.rn{background:var(--surface2);color:var(--text3)}
+.bar-count{font-size:13px;color:var(--text2);font-family:'DM Mono',monospace}
+.bar-track{height:22px;background:var(--surface2);border-radius:6px;overflow:hidden}
+.bar-fill{height:100%;border-radius:6px;transition:width 0.5s cubic-bezier(.4,0,.2,1)}
+.bar-fill.r1{background:linear-gradient(90deg,#d97706,#f59e0b)}
+.bar-fill.r2{background:linear-gradient(90deg,#64748b,#94a3b8)}
+.bar-fill.r3{background:linear-gradient(90deg,#c2410c,#f97316)}
+.bar-fill.rn{background:linear-gradient(90deg,#6b7280,#9ca3af)}
+
+/* 참여자 화면 */
+.vote-question{font-size:18px;font-weight:600;line-height:1.5;margin-bottom:1.25rem;letter-spacing:-0.02em}
+.choice-btn{width:100%;padding:14px 16px;margin-bottom:8px;border:1.5px solid var(--border);border-radius:var(--radius);cursor:pointer;background:var(--surface);color:var(--text);text-align:left;font-size:15px;font-weight:500;font-family:'Noto Sans KR',sans-serif;transition:all .15s;display:flex;align-items:center;gap:10px}
+.choice-btn:hover:not(:disabled){border-color:var(--accent);background:var(--accent-light)}
+.choice-btn:active:not(:disabled){transform:scale(0.99)}
+.choice-btn.voted-selected{border-color:var(--green);background:var(--green-light);color:var(--green)}
+.choice-btn.voted-other{opacity:0.55;cursor:default}
+.choice-num{width:28px;height:28px;border-radius:50%;background:var(--surface2);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;flex-shrink:0;font-family:'DM Mono',monospace}
+.voted-selected .choice-num{background:var(--green-light);color:var(--green)}
+.wait-screen{text-align:center;padding:4rem 1rem}
+.wait-icon{font-size:48px;margin-bottom:1rem}
+.wait-title{font-size:18px;font-weight:600;margin-bottom:0.5rem}
+.wait-sub{font-size:14px;color:var(--text2)}
+
+/* 로그인 */
+.login-wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:1.5rem}
+.login-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:2rem;width:100%;max-width:360px}
+.login-title{font-size:20px;font-weight:700;margin-bottom:0.4rem;letter-spacing:-0.02em}
+.login-sub{font-size:13px;color:var(--text2);margin-bottom:1.5rem}
+.login-err{font-size:13px;color:var(--red);margin-top:8px;min-height:18px}
+
+/* 토스트 */
+.toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(80px);background:var(--text);color:var(--surface);padding:10px 20px;border-radius:var(--radius);font-size:13px;font-weight:500;z-index:9999;transition:transform .3s,opacity .3s;opacity:0;pointer-events:none}
+.toast.show{transform:translateX(-50%) translateY(0);opacity:1}
+
+/* 모달 */
+.modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:200;display:none;align-items:center;justify-content:center;padding:1.5rem}
+.modal-bg.open{display:flex}
+.modal{background:var(--surface);border-radius:var(--radius-lg);padding:1.75rem;width:100%;max-width:460px;max-height:90vh;overflow-y:auto}
+.modal-title{font-size:17px;font-weight:700;margin-bottom:1.25rem;letter-spacing:-0.01em}
+.modal-close{float:right;cursor:pointer;font-size:18px;color:var(--text2);background:none;border:none;line-height:1}
+
+/* QR 모달 */
+.qr-modal{background:var(--surface);border-radius:var(--radius-lg);padding:2rem;width:100%;max-width:380px;text-align:center}
+.qr-box{display:flex;justify-content:center;margin:1.25rem 0;padding:1rem;background:#fff;border-radius:var(--radius);border:1px solid var(--border)}
+.qr-url{font-size:12px;color:var(--text2);word-break:break-all;margin-bottom:1rem;font-family:'DM Mono',monospace;background:var(--surface2);padding:8px 12px;border-radius:8px}
+
+/* 진행률 링 */
+.progress-ring-circle{transition:stroke-dashoffset 0.5s ease}
+
+/* 진행 컨트롤 바 */
+.ctrl-bar{display:flex;align-items:center;gap:8px;padding:12px 1.25rem;background:var(--accent-light);border-radius:var(--radius-lg);margin-bottom:1rem;border:1px solid #bfdbfe;flex-wrap:wrap}
+.ctrl-bar-label{font-size:13px;color:var(--accent);font-weight:600;flex:1}
+
+@media(max-width:500px){
+  .stats-row{gap:6px}
+  .stat-num{font-size:20px}
+  .form-row{grid-template-columns:1fr}
+  .vote-item{flex-wrap:wrap}
+}
+</style>
+</head>
+<body>
+
+<!-- ══════════════════════════════════════
+     🔥 FIREBASE 설정 — 여기를 수정하세요
+     ══════════════════════════════════════ -->
+<script>
+const FIREBASE_CONFIG = {
+  apiKey:            "AIzaSyD48VNaaXgCI-5COFrjycHI88dYmm9IbM8",
+  authDomain:        "school-vote-c69bc.firebaseapp.com",
+  databaseURL:       "https://school-vote-c69bc-default-rtdb.firebaseio.com",
+  projectId:         "school-vote-c69bc",
+  storageBucket:     "school-vote-c69bc.firebasestorage.app",
+  messagingSenderId: "728903666205",
+  appId:             "1:728903666205:web:37795124d8965f189914f4"
+};
+const HOST_PASSWORD = "1234";   // ← 사회자 비밀번호
+let MAX_VOTERS      = 100;      // ← 사회자가 입력으로 변경 가능
+</script>
+<!-- ══════════════════════════════════════ -->
+
+<div class="toast" id="toast"></div>
+
+<!-- QR 모달 -->
+<div class="modal-bg" id="qr-modal">
+  <div class="qr-modal">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.5rem">
+      <span style="font-size:16px;font-weight:700">참여자 QR 코드</span>
+      <button class="modal-close" onclick="closeModal('qr-modal')">✕</button>
+    </div>
+    <p style="font-size:13px;color:var(--text2);margin-bottom:0">스마트폰으로 스캔하면 투표 화면으로 바로 연결됩니다</p>
+    <div class="qr-box"><div id="qr-canvas"></div></div>
+    <div class="qr-url" id="qr-url-text"></div>
+    <button class="btn" style="width:100%" onclick="closeModal('qr-modal')">닫기</button>
+  </div>
+</div>
+
+<!-- 투표 편집 모달 -->
+<div class="modal-bg" id="edit-modal">
+  <div class="modal">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:1.25rem">
+      <span class="modal-title" style="margin-bottom:0">투표 편집</span>
+      <button class="modal-close" onclick="closeModal('edit-modal')">✕</button>
+    </div>
+    <div class="form-group">
+      <label>질문</label>
+      <input type="text" id="edit-q" placeholder="질문을 입력하세요">
+    </div>
+    <div class="form-row">
+      <div><label>유형</label>
+        <select id="edit-type" onchange="onEditTypeChange()">
+          <option value="choice">객관식</option>
+          <option value="ox">O / X</option>
+          <option value="rating">만족도 (1~5)</option>
+        </select>
+      </div>
+      <div><label>결과 공개</label>
+        <select id="edit-reveal">
+          <option value="after">투표 후 공개</option>
+          <option value="live">실시간 공개</option>
+          <option value="host">사회자만</option>
+        </select>
+      </div>
+    </div>
+    <div id="edit-opts-wrap">
+      <label>선택지</label>
+      <div id="edit-opt-list"></div>
+      <button class="btn sm" onclick="addEditOpt()" style="margin-top:6px">+ 선택지 추가</button>
+    </div>
+    <div style="display:flex;gap:8px;margin-top:1.25rem">
+      <button class="btn primary" onclick="saveEdit()">저장</button>
+      <button class="btn" onclick="closeModal('edit-modal')">취소</button>
+    </div>
+  </div>
+</div>
+
+<div id="root"></div>
+
+<script>
+/* ═══════════════════════════════
+   상태
+═══════════════════════════════ */
+let mode = null;
+let myVoterId = null;
+let fbApp, db, fbOk = false;
+let currentVotes = {};
+let editingId = null;
+let myVotes = {};
+let unsubFns = [];
+let qrInstance = null;
+
+/* ═══════════════════════════════
+   Firebase
+═══════════════════════════════ */
+function initFb(){
+  try{
+    const cfg = FIREBASE_CONFIG;
+    if(!cfg.apiKey || cfg.apiKey.includes('여기에')){ fbOk=false; return; }
+    fbApp = firebase.initializeApp(cfg);
+    db    = firebase.database();
+    fbOk  = true;
+  }catch(e){ fbOk=false; console.warn('Firebase 초기화 실패:',e); }
+}
+
+/* ═══════════════════════════════
+   로컬 폴백
+═══════════════════════════════ */
+const LOCAL={
+  votes:{},listeners:[],
+  notify(){ LOCAL.listeners.forEach(fn=>fn({...LOCAL.votes})); },
+  set(id,v){ LOCAL.votes[id]=v; LOCAL.notify(); },
+  remove(id){ delete LOCAL.votes[id]; LOCAL.notify(); },
+  castVote(voteId,opt,voterId){
+    const v=LOCAL.votes[voteId];
+    if(!v||v.status!=='live')return;
+    if(v.responses&&v.responses[voterId])return;
+    if(!v.counts)v.counts={};
+    if(!v.responses)v.responses={};
+    v.counts['opt_'+opt]=(v.counts['opt_'+opt]||0)+1;
+    v.responses[voterId]=opt;
+    LOCAL.notify();
+  }
+};
+
+/* ═══════════════════════════════
+   구독
+═══════════════════════════════ */
+function subscribeVotes(cb){
+  if(fbOk){
+    const ref=db.ref('votes');
+    const fn=ref.on('value',snap=>{
+      currentVotes=snap.val()||{};
+      // 초기화된 투표는 myVotes에서도 제거
+      Object.values(currentVotes).forEach(v=>{
+        if(myVotes[v.id] && !(v.responses&&v.responses[myVoterId])){
+          delete myVotes[v.id];
+          try{ localStorage.setItem('myVotes',JSON.stringify(myVotes)); }catch(e){}
+        }
+      });
+      cb(currentVotes);
+    });
+    unsubFns.push(()=>ref.off('value',fn));
+  } else {
+    LOCAL.listeners.push(val=>{ currentVotes=val; cb(val); });
+    cb(LOCAL.votes);
+  }
+}
+
+function subscribeSettings(){
+  if(fbOk){
+    const ref=db.ref('settings/maxVoters');
+    const fn=ref.on('value',snap=>{
+      const val=snap.val();
+      if(val) MAX_VOTERS=val;
+      const input=document.getElementById('max-voters-input');
+      if(input) input.value=MAX_VOTERS;
+    });
+    unsubFns.push(()=>ref.off('value',fn));
+  }
+}
+
+async function saveMaxVoters(val){
+  MAX_VOTERS=parseInt(val)||100;
+  if(fbOk) await db.ref('settings/maxVoters').set(MAX_VOTERS);
+}
+
+/* ═══════════════════════════════
+   CRUD
+═══════════════════════════════ */
+function genId(){ return Date.now().toString(36)+Math.random().toString(36).slice(2,6); }
+
+function buildVote(q,type,opts,reveal,order){
+  const id=genId(), counts={};
+  opts.forEach(o=>counts[('opt_'+o)]=0);
+  return {id,question:q,type,options:opts,status:'waiting',reveal:reveal||'after',counts,responses:{},createdAt:Date.now(),order:order||0};
+}
+
+async function createVote(v){
+  if(fbOk) await db.ref('votes/'+v.id).set(v);
+  else LOCAL.set(v.id,v);
+}
+
+async function updateVote(id,patch){
+  if(fbOk) await db.ref('votes/'+id).update(patch);
+  else { Object.assign(LOCAL.votes[id]||{},patch); LOCAL.notify(); }
+}
+
+async function deleteVote(id){
+  if(fbOk) await db.ref('votes/'+id).remove();
+  else LOCAL.remove(id);
+}
+
+async function startVote(id){
+  const liveIds=Object.keys(currentVotes).filter(k=>currentVotes[k].status==='live');
+  await Promise.all(liveIds.map(k=>updateVote(k,{status:'ended'})));
+  await updateVote(id,{status:'live'});
+  toast('▶ 투표 시작');
+}
+
+async function endVote(id){
+  await updateVote(id,{status:'ended'});
+  toast('■ 투표 종료');
+}
+
+/* 다음 투표로 넘기기 */
+async function nextVote(currentId){
+  const list=sortedVotes();
+  const idx=list.findIndex(v=>v.id===currentId);
+  if(idx===-1||idx>=list.length-1){ toast('다음 투표가 없습니다'); return; }
+  await endVote(currentId);
+  await startVote(list[idx+1].id);
+}
+
+let _castLocked=false;
+function handleVoteClick(e,btn,voteId,opt){
+  e.preventDefault();
+  if(_castLocked) return;
+  _castLocked=true;
+  document.querySelectorAll('.choice-btn').forEach(b=>b.disabled=true);
+  castVote(voteId,opt).finally(()=>{ _castLocked=false; });
+}
+async function castVote(voteId,opt){
+  try{
+    const prev=myVotes[voteId];
+    if(prev===opt){ return; }
+
+    if(fbOk){
+      const snap=await db.ref('votes/'+voteId).once('value');
+      const v=snap.val();
+      if(!v||v.status!=='live'){ toast('투표가 종료되었습니다'); return; }
+
+      // 1. responses에 내 선택 저장
+      await db.ref('votes/'+voteId+'/responses/'+myVoterId).set(opt);
+
+      // 2. responses 전체 읽어서 counts 재계산 (가장 정확한 방법)
+      const respSnap=await db.ref('votes/'+voteId+'/responses').once('value');
+      const responses=respSnap.val()||{};
+      const counts={};
+      (v.options||[]).forEach(o=>{ counts['opt_'+o]=0; });
+      Object.values(responses).forEach(r=>{
+        if(counts['opt_'+r]!==undefined) counts['opt_'+r]++;
+      });
+      await db.ref('votes/'+voteId+'/counts').set(counts);
+
+    } else {
+      const v=LOCAL.votes[voteId];
+      if(!v||v.status!=='live') return;
+      if(!v.responses) v.responses={};
+      v.responses[myVoterId]=opt;
+      const counts={};
+      (v.options||[]).forEach(o=>{ counts['opt_'+o]=0; });
+      Object.values(v.responses).forEach(r=>{
+        if(counts['opt_'+r]!==undefined) counts['opt_'+r]++;
+      });
+      v.counts=counts;
+      LOCAL.notify();
+    }
+
+    myVotes[voteId]=opt;
+    try{ localStorage.setItem('myVotes',JSON.stringify(myVotes)); }catch(e){}
+    renderStudentView();
+  } catch(err){
+    console.error('castVote error:', err);
+  }
+}
+
+/* ═══════════════════════════════
+   유틸
+═══════════════════════════════ */
+function toast(msg,dur=2200){
+  const el=document.getElementById('toast');
+  el.textContent=msg; el.classList.add('show');
+  setTimeout(()=>el.classList.remove('show'),dur);
+}
+function openModal(id){ document.getElementById(id).classList.add('open'); }
+function closeModal(id){ document.getElementById(id).classList.remove('open'); }
+
+function sortedVotes(){
+  return Object.values(currentVotes).sort((a,b)=>a.createdAt-b.createdAt);
+}
+function getOrderLabel(id){
+  const list=sortedVotes();
+  return list.findIndex(v=>v.id===id)+1;
+}
+function getNextVote(id){
+  const list=sortedVotes();
+  const idx=list.findIndex(v=>v.id===id);
+  return (idx!==-1&&idx<list.length-1) ? list[idx+1] : null;
+}
+
+function getOpts(type){
+  if(type==='ox') return ['O','X'];
+  if(type==='rating') return ['1점','2점','3점','4점','5점'];
+  return Array.from(document.querySelectorAll('#edit-opt-list input')).map(i=>i.value.trim()).filter(Boolean);
+}
+function onEditTypeChange(){
+  const t=document.getElementById('edit-type').value;
+  document.getElementById('edit-opts-wrap').style.display=t==='choice'?'block':'none';
+}
+function addEditOpt(val=''){
+  const list=document.getElementById('edit-opt-list');
+  const n=list.children.length+1;
+  const row=document.createElement('div');
+  row.className='opt-row';
+  row.innerHTML=`<input type="text" placeholder="선택지 ${n}" value="${val}"><button class="btn sm danger" onclick="this.parentElement.remove()">−</button>`;
+  list.appendChild(row);
+}
+
+/* ═══════════════════════════════
+   QR 코드
+═══════════════════════════════ */
+function showQR(){
+  const url=location.href.split('?')[0].split('#')[0];
+  document.getElementById('qr-url-text').textContent=url;
+  const container=document.getElementById('qr-canvas');
+  container.innerHTML='';
+  try{
+    new QRCode(container,{
+      text:url, width:220, height:220,
+      colorDark:'#1a1917', colorLight:'#ffffff',
+      correctLevel:QRCode.CorrectLevel.M
+    });
+  }catch(e){ container.textContent=url; }
+  openModal('qr-modal');
+}
+
+/* ═══════════════════════════════
+   결과 렌더
+═══════════════════════════════ */
+function renderResult(v, container){
+  const counts=v.counts||{};
+  const total=Object.values(counts).reduce((a,b)=>a+b,0);
+  const respCount=Object.keys(v.responses||{}).length;
+  const pct=Math.round(respCount/MAX_VOTERS*100);
+  const ranked=(v.options||[]).map(opt=>({opt,cnt:counts[('opt_'+opt)]||0})).sort((a,b)=>b.cnt-a.cnt);
+  const rankOf={}; ranked.forEach((r,i)=>rankOf[r.opt]=i+1);
+  const rankCls=r=>['','r1','r2','r3'][r]||'rn';
+  const rankIcon=r=>['','🥇','🥈','🥉'][r]||r;
+  const dash=2*Math.PI*22, offs=dash*(1-pct/100);
+
+  container.innerHTML=`
+    <div class="stats-row">
+      <div class="stat-box"><div class="stat-num">${total}</div><div class="stat-lbl">총 응답</div></div>
+      <div class="stat-box"><div class="stat-num">${MAX_VOTERS}</div><div class="stat-lbl">전체 인원</div></div>
+      <div class="stat-box" style="display:flex;align-items:center;justify-content:center;gap:8px">
+        <svg width="46" height="46" viewBox="0 0 48 48">
+          <circle cx="24" cy="24" r="22" fill="none" stroke="var(--surface2)" stroke-width="4"/>
+          <circle cx="24" cy="24" r="22" fill="none"
+            stroke="${pct>=80?'var(--green)':pct>=50?'var(--accent)':'var(--gold)'}"
+            stroke-width="4" stroke-dasharray="${dash.toFixed(1)}" stroke-dashoffset="${offs.toFixed(1)}"
+            class="progress-ring-circle" transform="rotate(-90 24 24)" stroke-linecap="round"/>
+          <text x="24" y="28" text-anchor="middle" font-size="11" font-weight="700"
+            font-family="'DM Mono',monospace" fill="var(--text)">${pct}%</text>
+        </svg>
+        <div><div class="stat-num" style="font-size:20px">${pct}%</div><div class="stat-lbl">참여율</div></div>
+      </div>
+    </div>
+    ${(v.options||[]).map(opt=>{
+      const cnt=counts[('opt_'+opt)]||0, p=total?Math.round(cnt/total*100):0, r=rankOf[opt], rc=rankCls(r);
+      return`<div class="bar-item">
+        <div class="bar-header">
+          <div class="bar-opt"><span class="rank-badge ${rc}">${rankIcon(r)}</span><span class="${r===1?'rank-1':''}">${opt}</span></div>
+          <span class="bar-count">${cnt}표 · ${p}%</span>
+        </div>
+        <div class="bar-track"><div class="bar-fill ${rc}" style="width:${p}%"></div></div>
+      </div>`;
+    }).join('')}`;
+}
+
+/* ═══════════════════════════════
+   사회자 화면
+═══════════════════════════════ */
+function renderHostApp(){
+  document.getElementById('root').innerHTML=`
+    <div class="app">
+      <div class="header">
+        <span class="header-title">📋 투표 관리</span>
+        <div class="header-right">
+          ${!fbOk?`<span style="font-size:11px;color:var(--gold);background:var(--gold-light);padding:3px 9px;border-radius:20px;font-weight:600">⚡ 로컬 모드</span>`:''}
+          <button class="btn sm" onclick="showQR()">📱 QR 코드</button>
+          <button class="btn sm" onclick="logoutHost()">나가기</button>
+        </div>
+      </div>
+      <div class="main">
+
+        <div class="card" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:1rem 1.25rem">
+          <span style="font-size:13px;color:var(--text2);font-weight:500;white-space:nowrap">전체 참여 인원</span>
+          <input type="number" id="max-voters-input" value="100" min="1" max="500"
+            style="width:90px;padding:7px 10px;font-size:14px;border:1px solid var(--border);border-radius:var(--radius);font-family:'DM Mono',monospace;font-weight:600"
+            onchange="saveMaxVoters(this.value)">
+          <span style="font-size:13px;color:var(--text2)">명 — 참여율 계산에 사용됩니다</span>
+        </div>
+
+        <div class="card">
+          <div class="card-title">새 투표 만들기</div>
+          <div class="form-group">
+            <label>질문</label>
+            <input type="text" id="new-q" placeholder="예) 이번 활동에서 가장 어려웠던 점은?">
+          </div>
+          <div class="form-row">
+            <div><label>유형</label>
+              <select id="new-type" onchange="onNewTypeChange()">
+                <option value="choice">객관식</option>
+                <option value="ox">O / X</option>
+                <option value="rating">만족도 (1~5)</option>
+              </select>
+            </div>
+            <div><label>결과 공개</label>
+              <select id="new-reveal">
+                <option value="after">투표 후 공개</option>
+                <option value="live">실시간 공개</option>
+                <option value="host">사회자만</option>
+              </select>
+            </div>
+          </div>
+          <div id="new-opts-wrap">
+            <label>선택지</label>
+            <div id="new-opt-list">
+              <div class="opt-row"><input type="text" placeholder="선택지 1"><button class="btn sm danger" onclick="this.parentElement.remove()">−</button></div>
+              <div class="opt-row"><input type="text" placeholder="선택지 2"><button class="btn sm danger" onclick="this.parentElement.remove()">−</button></div>
+            </div>
+            <button class="btn sm" onclick="addNewOpt()" style="margin-top:6px">+ 선택지 추가</button>
+          </div>
+          <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap">
+            <button class="btn accent lg" onclick="hostCreateAndStart()">▶ 만들고 바로 시작</button>
+            <button class="btn lg" onclick="hostCreateOnly()">목록에 추가만</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.75rem">
+            <div class="card-title" style="margin-bottom:0">투표 목록 (순서대로 진행)</div>
+            <div style="display:flex;align-items:center;gap:8px"><span id="vote-count-badge" style="font-size:12px;color:var(--text2)"></span><button class="btn sm danger" onclick="confirmDeleteAll()">전체 삭제</button></div>
+          </div>
+          <div id="vote-list-host"><p style="color:var(--text2);font-size:13px">아직 투표가 없습니다</p></div>
+        </div>
+
+        <div class="card" id="host-result-card" style="display:none">
+          <div id="host-result-header" style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin-bottom:1rem">
+            <div id="host-result-q" style="font-size:15px;font-weight:600;flex:1"></div>
+            <div id="host-next-btn"></div>
+          </div>
+          <div id="host-result-body"></div>
+        </div>
+      </div>
+    </div>`;
+  subscribeVotes(renderHostVoteList);
+  subscribeSettings();
+}
+
+function resetNewVoteForm(){
+  document.getElementById('new-q').value='';
+  document.getElementById('new-type').value='choice';
+  document.getElementById('new-reveal').value='after';
+  document.getElementById('new-opts-wrap').style.display='block';
+  document.getElementById('new-opt-list').innerHTML=`
+    <div class="opt-row"><input type="text" placeholder="선택지 1"><button class="btn sm danger" onclick="this.parentElement.remove()">−</button></div>
+    <div class="opt-row"><input type="text" placeholder="선택지 2"><button class="btn sm danger" onclick="this.parentElement.remove()">−</button></div>`;
+}
+
+function addNewOpt(){
+  const list=document.getElementById('new-opt-list');
+  const n=list.children.length+1;
+  const row=document.createElement('div');
+  row.className='opt-row';
+  row.innerHTML=`<input type="text" placeholder="선택지 ${n}"><button class="btn sm danger" onclick="this.parentElement.remove()">−</button>`;
+  list.appendChild(row);
+}
+
+function onNewTypeChange(){
+  const t=document.getElementById('new-type').value;
+  document.getElementById('new-opts-wrap').style.display=t==='choice'?'block':'none';
+}
+
+function getNewVoteData(){
+  const q=(document.getElementById('new-q').value||'').trim();
+  if(!q){ toast('질문을 입력해주세요'); return null; }
+  const type=document.getElementById('new-type').value;
+  const reveal=document.getElementById('new-reveal').value;
+  const opts=type==='choice'
+    ? Array.from(document.querySelectorAll('#new-opt-list input')).map(i=>i.value.trim()).filter(Boolean)
+    : (type==='ox'?['O','X']:['1점','2점','3점','4점','5점']);
+  if(type==='choice'&&opts.length<2){ toast('선택지를 2개 이상 입력해주세요'); return null; }
+  const order=Object.keys(currentVotes).length;
+  return buildVote(q,type,opts,reveal,order);
+}
+
+async function hostCreateAndStart(){
+  const v=getNewVoteData(); if(!v)return;
+  v.status='live';
+  const liveIds=Object.keys(currentVotes).filter(k=>currentVotes[k].status==='live');
+  await Promise.all(liveIds.map(k=>updateVote(k,{status:'ended'})));
+  await createVote(v);
+  resetNewVoteForm();
+  toast('▶ 투표를 시작했습니다');
+}
+
+async function hostCreateOnly(){
+  const v=getNewVoteData(); if(!v)return;
+  await createVote(v);
+  resetNewVoteForm();
+  toast('목록에 추가했습니다');
+}
+
+function renderHostVoteList(votes){
+  const el=document.getElementById('vote-list-host');
+  if(!el)return;
+  const list=sortedVotes();
+
+  const badge=document.getElementById('vote-count-badge');
+  if(badge) badge.textContent=list.length?`총 ${list.length}개`:'';
+
+  if(!list.length){ el.innerHTML='<p style="color:var(--text2);font-size:13px">아직 투표가 없습니다</p>'; return; }
+
+  el.innerHTML=list.map((v,i)=>{
+    const isLive=v.status==='live';
+    const next=getNextVote(v.id);
+    return`<div class="vote-item${isLive?' is-live':''}">
+      <span class="vote-order${isLive?' live-order':''}">${i+1}</span>
+      <span class="dot ${v.status}"></span>
+      <span class="vote-item-title" title="${v.question}">${v.question}</span>
+      <span class="badge ${v.status}">${v.status==='live'?'진행중':v.status==='waiting'?'대기':'종료'}</span>
+      <div class="vote-item-actions">
+        ${v.status==='waiting'?`<button class="btn sm accent" onclick="startVote('${v.id}')">▶ 시작</button>`:''}
+        ${v.status==='live'?`<button class="btn sm" onclick="endVote('${v.id}')">■ 종료</button>${next?`<button class="btn sm accent" onclick="nextVote('${v.id}')">다음 ▶</button>`:''}`:'' }
+        <button class="btn sm" onclick="resetVote('${v.id}')">초기화</button>
+        <button class="btn sm" onclick="openHostResult('${v.id}')">결과</button>
+        <button class="btn sm" onclick="openEdit('${v.id}')">편집</button>
+        <button class="btn sm danger" onclick="confirmDelete('${v.id}')">삭제</button>
+      </div>
+    </div>`;
+  }).join('');
+
+  const liveVote=list.find(v=>v.status==='live');
+  if(liveVote) openHostResult(liveVote.id,true);
+}
+
+function openHostResult(id,silent=false){
+  const v=currentVotes[id]; if(!v)return;
+  const card=document.getElementById('host-result-card');
+  if(!card)return;
+  card.style.display='block';
+  const order=getOrderLabel(id);
+  const total=sortedVotes().length;
+  document.getElementById('host-result-q').innerHTML=
+    `<span style="font-size:12px;color:var(--text2);display:block;margin-bottom:4px">${order} / ${total}번 투표</span>${v.question} <span class="badge ${v.status}">${v.status==='live'?'진행중':v.status==='waiting'?'대기':'종료'}</span>`;
+  const next=getNextVote(id);
+  const nextBtn=document.getElementById('host-next-btn');
+  if(nextBtn) nextBtn.innerHTML=v.status==='live'&&next
+    ?`<button class="btn sm accent" onclick="nextVote('${v.id}')">다음으로 ▶</button>`:'';
+  renderResult(v,document.getElementById('host-result-body'));
+  if(!silent) card.scrollIntoView({behavior:'smooth',block:'nearest'});
+}
+
+function openEdit(id){
+  const v=currentVotes[id]; if(!v)return;
+  editingId=id;
+  document.getElementById('edit-q').value=v.question;
+  document.getElementById('edit-type').value=v.type;
+  document.getElementById('edit-reveal').value=v.reveal||'after';
+  onEditTypeChange();
+  const list=document.getElementById('edit-opt-list');
+  list.innerHTML='';
+  if(v.type==='choice') v.options.forEach(o=>addEditOpt(o));
+  openModal('edit-modal');
+}
+
+async function saveEdit(){
+  const v=currentVotes[editingId]; if(!v)return;
+  const q=document.getElementById('edit-q').value.trim();
+  if(!q){ toast('질문을 입력해주세요'); return; }
+  const type=document.getElementById('edit-type').value;
+  const reveal=document.getElementById('edit-reveal').value;
+  const opts=type==='choice'
+    ? Array.from(document.querySelectorAll('#edit-opt-list input')).map(i=>i.value.trim()).filter(Boolean)
+    : (type==='ox'?['O','X']:['1점','2점','3점','4점','5점']);
+  if(type==='choice'&&opts.length<2){ toast('선택지를 2개 이상 입력해주세요'); return; }
+  const counts={};
+  opts.forEach(o=>counts['opt_'+o]=(v.counts&&v.counts['opt_'+o])||0);
+  await updateVote(editingId,{question:q,type,options:opts,reveal,counts});
+  closeModal('edit-modal');
+  toast('수정되었습니다');
+}
+
+function confirmDelete(id){
+  const v=currentVotes[id]; if(!v)return;
+  if(!confirm(`"${v.question}" 투표를 삭제할까요?`))return;
+  deleteVote(id);
+  const card=document.getElementById('host-result-card');
+  if(card)card.style.display='none';
+}
+
+async function resetVote(id){
+  const v=currentVotes[id]; if(!v)return;
+  if(!confirm(`"${v.question}" 투표를 초기화할까요?\n모든 응답이 삭제되고 학생들이 다시 투표할 수 있습니다.`)) return;
+  const counts={};
+  (v.options||[]).forEach(o=>counts[('opt_'+o)]=0);
+  if(fbOk){
+    await db.ref('votes/'+id+'/counts').remove();
+    await db.ref('votes/'+id+'/responses').remove();
+    await db.ref('votes/'+id+'/counts').set(counts);
+    await db.ref('votes/'+id+'/status').set('live');
+  } else {
+    const lv=LOCAL.votes[id]; if(lv){ lv.counts=counts; lv.responses={}; lv.status='live'; LOCAL.notify(); }
+  }
+  toast('투표를 초기화했습니다 — 학생들이 재투표할 수 있습니다');
+}
+
+async function confirmDeleteAll(){
+  const total=Object.keys(currentVotes).length;
+  if(!total){ toast('삭제할 투표가 없습니다'); return; }
+  if(!confirm(`투표 ${total}개를 모두 삭제할까요?`)) return;
+  await Promise.all(Object.keys(currentVotes).map(id=>deleteVote(id)));
+  const card=document.getElementById('host-result-card');
+  if(card) card.style.display='none';
+  toast('전체 삭제 완료');
+}
+
+function logoutHost(){
+  mode=null; unsubFns.forEach(f=>f()); unsubFns=[];
+  renderLogin();
+}
+
+/* ═══════════════════════════════
+   참여자 화면
+═══════════════════════════════ */
+function renderStudentApp(){
+  // 이전 투표 기록 복원
+  try{
+    const saved=localStorage.getItem('myVotes');
+    if(saved) myVotes=JSON.parse(saved);
+  }catch(e){}
+  document.getElementById('root').innerHTML=`
+    <div class="app">
+      <div class="header">
+        <span class="header-title">🗳 투표 참여</span>
+        <div class="header-right">
+          ${!fbOk?`<span style="font-size:11px;color:var(--gold);background:var(--gold-light);padding:3px 9px;border-radius:20px;font-weight:600">⚡ 로컬 모드</span>`:''}
+          <span style="font-size:12px;color:var(--text2)" id="voter-id-lbl"></span>
+        </div>
+      </div>
+      <div class="main" id="student-main"></div>
+    </div>`;
+  document.getElementById('voter-id-lbl').textContent='#'+myVoterId.slice(-5);
+  subscribeVotes(renderStudentView);
+  subscribeSettings();
+}
+
+function renderStudentView(votes){
+  if(votes) currentVotes=votes;
+  const main=document.getElementById('student-main');
+  if(!main)return;
+
+  const live=Object.values(currentVotes).find(v=>v.status==='live');
+  if(!live){
+    const list=sortedVotes();
+    const doneCount=list.filter(v=>v.status==='ended').length;
+    const waitCount=list.filter(v=>v.status==='waiting').length;
+    main.innerHTML=`
+      <div class="wait-screen">
+        <div class="wait-icon">${doneCount>0&&waitCount===0?'✅':'⏳'}</div>
+        <div class="wait-title">${doneCount>0&&waitCount===0?'모든 투표가 완료되었습니다':'사회자의 투표 시작을 기다리는 중'}</div>
+        <div class="wait-sub">${waitCount>0?`대기 중인 투표 ${waitCount}개 · 투표가 시작되면 자동으로 화면이 바뀝니다`:'잠시 기다려 주세요'}</div>
+        ${doneCount>0?`<div style="margin-top:1.5rem;font-size:13px;color:var(--text2)">참여한 투표 ${doneCount}개</div>`:''}
+      </div>`;
+    return;
+  }
+
+  const alreadyVoted=!!myVotes[live.id];
+  const canSeeResult=live.reveal==='live'||(live.reveal==='after'&&alreadyVoted);
+  const counts=live.counts||{};
+  const total=Object.values(counts).reduce((a,b)=>a+b,0)||1;
+  const order=getOrderLabel(live.id);
+  const allCount=sortedVotes().length;
+
+  let html=`<div class="card">
+    <div style="font-size:12px;color:var(--text2);margin-bottom:8px;font-weight:500">${order} / ${allCount}번 질문</div>
+    <p class="vote-question">${live.question}</p>`;
+
+  if(!alreadyVoted){
+    html+=(live.options||[]).map((opt,i)=>`
+      <button class="choice-btn" onclick="handleVoteClick(event,this,'${live.id}','${opt.replace(/'/g,"\\'")}')">
+        <span class="choice-num">${i+1}</span>${opt}
+      </button>`).join('');
+  } else {
+    const myOpt=myVotes[live.id];
+    html+=(live.options||[]).map((opt,i)=>`
+      <button class="choice-btn ${opt===myOpt?'voted-selected':''}" onclick="handleVoteClick(event,this,'${live.id}','${opt.replace(/'/g,"\\'")}')">
+        <span class="choice-num">${opt===myOpt?'✓':i+1}</span>${opt}
+        ${canSeeResult?`<span style="margin-left:auto;font-size:13px;font-family:'DM Mono',monospace">${Math.round((counts[('opt_'+opt)]||0)/total*100)}%</span>`:''}
+      </button>`).join('');
+    html+=`<p style="font-size:13px;color:var(--green);margin-top:8px;font-weight:500">✓ <b>${myOpt}</b> 선택 중 — 종료 전까지 변경 가능합니다</p>`;
+  }
+  html+='</div>';
+
+  if(canSeeResult){
+    html+=`<div class="card"><div class="card-title">실시간 결과</div><div id="student-result"></div></div>`;
+  }
+
+  main.innerHTML=html;
+  if(canSeeResult) renderResult(live,document.getElementById('student-result'));
+}
+
+/* ═══════════════════════════════
+   로그인 화면
+═══════════════════════════════ */
+function renderLogin(){
+  document.getElementById('root').innerHTML=`
+    <div class="login-wrap">
+      <div style="width:100%;max-width:360px">
+        <div class="login-card" style="margin-bottom:1rem">
+          <div class="login-title">🗳 실시간 투표</div>
+          <div class="login-sub">참여자로 입장하거나, 사회자 모드로 투표를 관리하세요</div>
+          <button class="btn accent lg" style="width:100%;margin-bottom:10px" onclick="joinStudent()">참여자로 입장</button>
+          <button class="btn lg" style="width:100%" onclick="showHostLogin()">사회자 모드</button>
+        </div>
+        <div id="host-login-area" style="display:none">
+          <div class="login-card">
+            <div class="login-title" style="font-size:16px">사회자 비밀번호</div>
+            <input type="password" id="pw-input" placeholder="비밀번호 입력" style="margin-bottom:10px"
+              onkeydown="if(event.key==='Enter')checkPassword()">
+            <button class="btn primary" style="width:100%" onclick="checkPassword()">입장</button>
+            <div class="login-err" id="pw-err"></div>
+          </div>
+        </div>
+      </div>
+    </div>`;
+}
+
+function showHostLogin(){
+  document.getElementById('host-login-area').style.display='block';
+  setTimeout(()=>document.getElementById('pw-input').focus(),50);
+}
+
+function checkPassword(){
+  const pw=document.getElementById('pw-input').value;
+  if(pw===HOST_PASSWORD){ mode='host'; renderHostApp(); }
+  else document.getElementById('pw-err').textContent='비밀번호가 틀렸습니다';
+}
+
+function joinStudent(){
+  mode='student';
+  let stored=null;
+  try{ stored=localStorage.getItem('myVoterId'); }catch(e){}
+  if(stored) myVoterId=stored;
+  else{
+    myVoterId='v_'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+    try{ localStorage.setItem('myVoterId',myVoterId); }catch(e){}
+  }
+  renderStudentApp();
+}
+
+/* ═══════════════════════════════
+   부트스트랩
+═══════════════════════════════ */
+initFb();
+renderLogin();
+</script>
+</body>
+</html>
